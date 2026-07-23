@@ -1,0 +1,76 @@
+# ============================================================
+#  Unreal Engine 5 — .gitignore
+#  괴이현상연구회(가제) / Horror-game
+# ============================================================
+# 원칙: 소스(Config/Content/Source/Plugins 소스)·.uproject 만 추적.
+#       엔진이 생성하는 캐시·빌드·중간 산출물은 전부 제외.
+
+# --- Unreal 생성 폴더 (커밋 금지) ---
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Script/
+# 주의: UE5 World Partition의 __ExternalActors__ / __ExternalObjects__ 는
+#       실제 레벨 액터 데이터라 반드시 커밋해야 함 → 무시하지 않는다.
+
+# --- Visual Studio / Rider / IDE ---
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.sln.docstates
+*.xcodeproj/
+*.xcworkspace/
+
+# --- 생성된 코드/프로젝트 파일 ---
+*.generated.h
+Intermediate/ProjectFiles/
+
+# --- 컴파일 산출물 ---
+*.o
+*.obj
+*.pdb
+*.dll
+*.lib
+*.exp
+*.exe
+*.app
+*.dylib
+*.so
+
+# --- 쿠킹/패키징 산출물 ---
+*.ubulk
+*.uexp
+*.umeta
+
+# --- 플러그인: 마켓플레이스 바이너리 플러그인은 제외, 직접 만든 소스 플러그인은 추적 ---
+# (필요하면 아래 주석 해제해서 특정 플러그인만 무시)
+# Plugins/*/Binaries/
+# Plugins/*/Intermediate/
+
+# --- OS 잡파일 ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+*.tmp
+*.log
+
+# --- 백업/자동저장 ---
+*.autosave
+*_BuiltData.uasset.tmp
+
+# --- 크래시/프로파일링 ---
+*.dmp
+*.stackdump
+
+# --- 기획 문서(GDD): 공개 리포에 올리지 않음. 로컬에만 보관 ---
+괴이현상연구회(미정)/
+*.docx
