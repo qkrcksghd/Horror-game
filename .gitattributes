@@ -55,6 +55,11 @@
 *.bin                           filter=lfs diff=lfs merge=lfs -text
 *.pak                           filter=lfs diff=lfs merge=lfs -text
 
+# --- 오피스 문서(이미지 임베드로 커질 수 있어 LFS) ---
+*.docx                          filter=lfs diff=lfs merge=lfs -text
+*.xlsx                          filter=lfs diff=lfs merge=lfs -text
+*.pptx                          filter=lfs diff=lfs merge=lfs -text
+
 # --- 소스 코드: 명시적 텍스트 처리 (LFS 아님) ---
 *.cpp                           text
 *.h                             text
