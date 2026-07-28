@@ -5,6 +5,12 @@
 # 원칙: 소스(Config/Content/Source/Plugins 소스)·.uproject 만 추적.
 #       엔진이 생성하는 캐시·빌드·중간 산출물은 전부 제외.
 
+# --- 대용량 에셋: git에 넣지 않고 외부/재생성으로 관리 (대용량파일관리.md 참조) ---
+Horror_Game/Content/MetaHumans/
+Horror_Game/Content/Character/MH_leader/
+Horror_Game/Content/Ghost/
+Horror_Game/Content/Fab/
+
 # --- Unreal 생성 폴더 (커밋 금지) ---
 Binaries/
 Build/
