@@ -11,6 +11,8 @@ Horror_Game/Content/Character/MetaHuman/
 Horror_Game/Content/Character/MH_leader/
 Horror_Game/Content/Ghost/
 Horror_Game/Content/Fab/
+Horror_Game/Content/Sound/
+Horror_Game/Content/Animation/
 
 # --- Unreal 생성 폴더 (커밋 금지) ---
 Binaries/
