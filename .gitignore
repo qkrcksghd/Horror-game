@@ -6,13 +6,13 @@
 #       엔진이 생성하는 캐시·빌드·중간 산출물은 전부 제외.
 
 # --- 대용량 에셋: git에 넣지 않고 외부/재생성으로 관리 (대용량파일관리.md 참조) ---
-Horror_Game/Content/MetaHumans/
-Horror_Game/Content/Character/MetaHuman/
-Horror_Game/Content/Character/MH_leader/
-Horror_Game/Content/Ghost/
-Horror_Game/Content/Fab/
-Horror_Game/Content/Sound/
-Horror_Game/Content/Animation/
+#Horror_Game/Content/MetaHumans/
+#Horror_Game/Content/Character/MetaHuman/
+#Horror_Game/Content/Character/MH_leader/
+#Horror_Game/Content/Ghost/
+#Horror_Game/Content/Fab/
+#Horror_Game/Content/Sound/
+#Horror_Game/Content/Animation/
 
 # --- Unreal 생성 폴더 (커밋 금지) ---
 Binaries/
@@ -83,4 +83,4 @@ desktop.ini
 # --- 기획 문서(GDD): 리포가 비공개(private)이므로 함께 버전관리 ---
 #   (공개로 전환할 경우 아래 두 줄 주석 해제해서 다시 제외할 것)
 # 괴이현상연구회(미정)/
-# *.docx
+*.docx
