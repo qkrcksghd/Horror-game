@@ -18,7 +18,7 @@
 
 ```
 Horror-game/
-├─ Horror_Game/              # Unreal Engine 5.7 프로젝트
+├─ Horror_Game/              # Unreal Engine 5.7.4 프로젝트
 │  ├─ Horror_Game.uproject
 │  ├─ Config/  Content/  Source/
 │  └─ (Binaries·Saved·Intermediate·DerivedDataCache 는 .gitignore 처리)
