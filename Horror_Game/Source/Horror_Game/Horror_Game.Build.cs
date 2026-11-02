@@ -18,7 +18,9 @@ public class Horror_Game : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
-			"Slate"
+			"Slate",
+			// FSlateDrawElement, used to draw the analyzer's waveform
+			"SlateCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
