@@ -23,7 +23,10 @@ public class Horror_Game : ModuleRules
 			"SlateCore"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			// AnimationCore::SolveTwoBoneIK, which bends the NPCs' legs onto a lengthened stride
+			"AnimationCore"
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Horror_Game",

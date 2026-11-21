@@ -21,6 +21,9 @@ AAnalyzerDevice::AAnalyzerDevice()
 	Screen->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Screen->SetCastShadow(false);
 	Screen->SetTwoSided(true);
+	// The screen draws unlit, so a tint above 1 makes it glow like a backlit LCD.
+	// At 1 it was barely readable in the dark house.
+	Screen->SetTintColorAndOpacity(FLinearColor(5.0f, 5.0f, 5.0f, 1.0f));
 
 	Labels = CreateDefaultSubobject<UWidgetComponent>(TEXT("Labels"));
 	Labels->SetupAttachment(Body);
@@ -92,16 +95,18 @@ void AAnalyzerDevice::ApplyLayout()
 
 void AAnalyzerDevice::SetRaised(bool bRaised)
 {
-	SetActorHiddenInGame(!bRaised);
+	bIsRaised = bRaised;
+	SetActorHiddenInGame(bHideWhenLowered && !bRaised);
 
 	// Hiding the actor stops the mesh drawing but a light goes on lighting, so it is put out here
-	// rather than left to shine out of a device that is supposedly in somebody's pocket
+	// rather than left to shine out of a device that is supposedly in somebody's pocket — or, held,
+	// out of one that is down at the carrier's side
 	PushPowerState();
 }
 
 bool AAnalyzerDevice::IsRaised() const
 {
-	return !IsHidden();
+	return bIsRaised;
 }
 
 UAnalyzerScreenWidget* AAnalyzerDevice::GetScreen() const

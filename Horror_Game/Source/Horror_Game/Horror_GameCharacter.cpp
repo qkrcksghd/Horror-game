@@ -11,8 +11,31 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Engine/SkeletalMesh.h"
 #include "AnalyzerDevice.h"
+#include "HorrorGameUserSettings.h"
 #include "Horror_Game.h"
+#include "NpcWalkAnimInstance.h"
+
+namespace
+{
+	FAnalyzerThumbPose MakeThumbPose(const FRotator& Turn, const FVector2D& Curl)
+	{
+		FAnalyzerThumbPose Pose;
+		Pose.Turn = Turn;
+		Pose.Curl = Curl;
+		return Pose;
+	}
+
+	/** A thumb pose part of the way from A to B: the root turned the short way round, the bends straight across */
+	FAnalyzerThumbPose BlendThumb(const FAnalyzerThumbPose& A, const FAnalyzerThumbPose& B, float Alpha)
+	{
+		return MakeThumbPose(
+			FQuat::Slerp(A.Turn.Quaternion(), B.Turn.Quaternion(), Alpha).Rotator(),
+			FMath::Lerp(A.Curl, B.Curl, static_cast<double>(Alpha)));
+	}
+}
 
 AHorror_GameCharacter::AHorror_GameCharacter()
 {
@@ -56,6 +79,50 @@ AHorror_GameCharacter::AHorror_GameCharacter()
 	// Note: The skeletal mesh and anim blueprint references on the Mesh component (inherited from Character)
 	// are set in the derived blueprint asset (to avoid direct content references in C++)
 	// Which analyzer hangs off the mount is set the same way, on the component's Child Actor Class.
+
+	// Holding the analyzer. Starting points, meant to be nudged in the blueprint.
+	//
+	// The grip is in hand_r's space, where -X runs down the fingers, +Y comes out of the palm and +Z is
+	// the thumb side. It is the one-handed phone grip: the case's right edge sits in the web between the
+	// thumb and the index finger, the index and middle fingers lie across its back, the ring and little
+	// fingers close under its bottom, and the thumb lies across the front just below the buttons,
+	// pointing left. In the case's own space (X right, Y out of the screen, Z up, pivot at the bottom):
+	//   hand X = (0, 0.9, -0.44)   hand Y = (-1, 0, 0)   hand Z = (0, 0.44, 0.9)
+	//
+	// The position was found by skinning the posed hand and measuring it against the case
+	// (UHoldDebugLibrary), with the finger and thumb shapes below: no skin more than a tenth of a
+	// millimetre inside the case, and the palm, the fingers and the thumb each touching it. Set 3.5 cm
+	// further into the hand, as it used to be, the web of the hand swallows the case's lower right
+	// corner and the fingertips come through its back.
+	AnalyzerGrip = FTransform(
+		FRotationMatrix::MakeFromYZ(FVector(0.9, 0.0, 0.44), FVector(-0.44, 0.0, 0.9)).ToQuat(),
+		FVector(-5.40, 7.25, 0.73));
+
+	// Both holds are in the view's space and turn the screen to the eye: the case's +Y is its screen,
+	// so it is pointed back along the line to the eye, with the top of the case kept roughly up.
+	// Lowered: in the bottom right corner, clear of the subtitle box along the bottom middle
+	const FVector LoweredAt(34.0, 22.0, -15.0);
+	AnalyzerLoweredHold = FTransform(
+		FRotationMatrix::MakeFromYZ(-LoweredAt.GetSafeNormal(), FVector(1.0, 0.0, 0.6)).ToQuat(),
+		LoweredAt);
+
+	// Raised: close enough that the little readout fills the middle of the view. The pivot is the bottom
+	// of the case, so it sits well below the eye to put the screen, nine centimetres up the case, just
+	// under the eyeline and turned square to it. The hand holding the bottom of the case shows below.
+	const FVector RaisedAt(15.0, 1.5, -10.0);
+	const FVector RaisedScreen = RaisedAt + FVector(0.0, 0.0, 9.05);
+	AnalyzerRaisedHold = FTransform(
+		FRotationMatrix::MakeFromYZ(-RaisedScreen.GetSafeNormal(), FVector(0.0, 0.0, 1.0)).ToQuat(),
+		RaisedAt);
+
+	// The thumb on the buttons, measured the same way as the grip, with the grip and the rest above. Each
+	// lands the pad of the thumb on its button about a fifth of a millimetre in, as far as a button gives,
+	// with the rest of the thumb clear of the case; and the way there, from the rest through Aim, keeps
+	// the thumb off the face of the case until it lands. Aim is half a centimetre over the button.
+	AnalyzerScreenPress.Aim = MakeThumbPose(FRotator(-33.7, 26.0, -51.2), FVector2D(21.7, 19.4));
+	AnalyzerScreenPress.Press = MakeThumbPose(FRotator(-32.0, 22.0, -52.0), FVector2D(22.0, 21.0));
+	AnalyzerLightPress.Aim = MakeThumbPose(FRotator(-38.5, 44.5, -59.0), FVector2D(58.7, 15.8));
+	AnalyzerLightPress.Press = MakeThumbPose(FRotator(-38.0, 42.0, -59.0), FVector2D(61.0, 21.0));
 }
 
 void AHorror_GameCharacter::BeginPlay()
@@ -78,6 +145,147 @@ void AHorror_GameCharacter::BeginPlay()
 	Analyzer->SetOwner(this);
 
 	Analyzer->ShowFrequency(Frequency);
+
+	// Where the device used to pop up is where it is now brought up to
+	if (bRaisedHoldFromMount)
+	{
+		AnalyzerRaisedHold = AnalyzerMount->GetRelativeTransform();
+		AnalyzerRaisedHold.SetScale3D(FVector::OneVector);
+	}
+
+	SetUpHeldAnalyzer();
+}
+
+void AHorror_GameCharacter::SetUpHeldAnalyzer()
+{
+	if (!Analyzer || !BodyWalkAnimation || !BodyStandAnimation)
+	{
+		return;
+	}
+
+	// The body the clips were made for. Clothes follow it through a leader pose and must be left to,
+	// and the face has a skeleton of its own.
+	USkeletalMeshComponent* Body = nullptr;
+	TArray<USkeletalMeshComponent*> Meshes;
+	GetComponents(Meshes);
+	for (USkeletalMeshComponent* Candidate : Meshes)
+	{
+		const USkeletalMesh* Asset = Candidate ? Candidate->GetSkeletalMeshAsset() : nullptr;
+		if (Asset && Asset->GetSkeleton() == BodyStandAnimation->GetSkeleton() && !Candidate->LeaderPoseComponent.IsValid())
+		{
+			Body = Candidate;
+			break;
+		}
+	}
+
+	if (!Body || Body->GetBoneIndex(AnalyzerHandBone) == INDEX_NONE)
+	{
+		UE_LOG(LogHorror_Game, Warning, TEXT("'%s' has no body for '%s' with a '%s' to hold the analyzer in; it stays on the camera."),
+			*GetNameSafe(this), *GetNameSafe(BodyStandAnimation), *AnalyzerHandBone.ToString());
+		return;
+	}
+
+	// The walk's own pace, read off its root: an in-place clip keeps its travel there
+	const double Length = BodyWalkAnimation->GetPlayLength();
+	const FVector Travelled =
+		BodyWalkAnimation->ExtractRootTrackTransform(FAnimExtractContext(Length), nullptr).GetTranslation()
+		- BodyWalkAnimation->ExtractRootTrackTransform(FAnimExtractContext(0.0), nullptr).GetTranslation();
+	if (Length <= 0.0 || Travelled.Size2D() < 10.0)
+	{
+		UE_LOG(LogHorror_Game, Warning, TEXT("'%s': body walk '%s' carries no travel on its root. Use an in-place _RM clip; the analyzer stays on the camera."),
+			*GetNameSafe(this), *GetNameSafe(BodyWalkAnimation));
+		return;
+	}
+	BodyWalkClipSpeed = Travelled.Size2D() / Length;
+
+	Body->SetAnimInstanceClass(UNpcWalkAnimInstance::StaticClass());
+	UNpcWalkAnimInstance* Legs = Cast<UNpcWalkAnimInstance>(Body->GetAnimInstance());
+	if (!Legs)
+	{
+		return;
+	}
+
+	Legs->WalkAnimation = BodyWalkAnimation;
+	Legs->StandAnimation = BodyStandAnimation;
+	Legs->StrideAxis = Travelled.GetSafeNormal2D();
+	Legs->bHoldRightHand = true;
+
+	// Out of the view and into the hand
+	AnalyzerMount->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, AnalyzerHandBone);
+	AnalyzerMount->SetRelativeTransform(AnalyzerGrip);
+
+	// In hand it is always there: lowering it is a matter of where the hand goes
+	Analyzer->bHideWhenLowered = false;
+	Analyzer->SetRaised(false);
+	bAnalyzerWanted = false;
+	AnalyzerRaise = 0.0f;
+
+	// The arm is aimed from this actor's tick, so the body has to be posed after it, or the hand and
+	// the device in it trail the view by a frame
+	Body->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
+
+	// The body's bounds come from its physics bodies, which stop at the chest, so a hand brought up to
+	// the face is outside them. Looking straight ahead the whole bounds are then out of view and the
+	// body — the hand with it — is culled, leaving the sleeve holding nothing. Double them.
+	if (Body->BoundsScale < 2.0f)
+	{
+		Body->SetBoundsScale(2.0f);
+	}
+
+	HoldingBody = Body;
+	UpdateHeldAnalyzer(0.0f);
+}
+
+void AHorror_GameCharacter::UpdateHeldAnalyzer(float DeltaSeconds)
+{
+	USkeletalMeshComponent* Body = HoldingBody.Get();
+	UNpcWalkAnimInstance* Legs = Body ? Cast<UNpcWalkAnimInstance>(Body->GetAnimInstance()) : nullptr;
+	if (!Legs)
+	{
+		return;
+	}
+
+	// The legs walk at the pace the capsule is actually going, taking longer steps as well as quicker
+	// ones, the same way the rest of the group's do
+	const float Pace = GetVelocity().Size2D();
+	const bool bWalking = Pace > 10.0f && BodyWalkClipSpeed > 0.0f;
+	Legs->bWalking = bWalking;
+	if (bWalking)
+	{
+		const float Ratio = Pace / BodyWalkClipSpeed;
+		const float Stride = FMath::Clamp(FMath::Sqrt(Ratio), 0.8f, 1.35f);
+		Legs->StrideScale = Stride;
+		Legs->PlayRate = Ratio / Stride;
+	}
+
+	const float Step = DeltaSeconds / FMath::Max(AnalyzerRaiseTime, 0.01f);
+	AnalyzerRaise = FMath::Clamp(AnalyzerRaise + (bAnalyzerWanted ? Step : -Step), 0.0f, 1.0f);
+	const float Alpha = FMath::SmoothStep(0.0f, 1.0f, AnalyzerRaise);
+
+	// The view as it is this frame. The camera component only takes up the control rotation when the
+	// view is worked out at the end of the frame, so its own rotation here is last frame's.
+	const FVector Eye = FirstPersonCamera->GetComponentLocation();
+	const FRotator Look = Controller ? Controller->GetControlRotation() : FirstPersonCamera->GetComponentRotation();
+	FRotator LowLook = Look;
+	LowLook.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Look.Pitch), -LoweredHoldPitchLimit, LoweredHoldPitchLimit);
+
+	const FTransform Low = AnalyzerLoweredHold * FTransform(LowLook, Eye);
+	const FTransform High = AnalyzerRaisedHold * FTransform(Look, Eye);
+	const FTransform Device(
+		FQuat::Slerp(Low.GetRotation(), High.GetRotation(), Alpha),
+		FMath::Lerp(Low.GetLocation(), High.GetLocation(), static_cast<double>(Alpha)));
+
+	// The hand goes wherever puts the device there, shaped round it. Sent every frame, so the shape can
+	// be tuned in the details panel while playing.
+	const FTransform BodyTransform = Body->GetComponentTransform();
+	Legs->RightHandTarget = (AnalyzerGrip.Inverse() * Device).GetRelativeTransform(BodyTransform);
+	Legs->RightFingerCurl = AnalyzerFingerCurl;
+	UpdateAnalyzerPress(DeltaSeconds, Legs->RightThumbTurn, Legs->RightThumbCurl);
+
+	// The elbow drops and swings out to the side, the way it does holding something up to the face
+	const FVector Shoulder = Body->GetSocketLocation(TEXT("upperarm_r"));
+	const FVector ElbowAim = Shoulder + (GetActorRightVector() * 0.6 - GetActorUpVector() * 0.8 - GetActorForwardVector() * 0.1) * 50.0;
+	Legs->RightElbowHint = BodyTransform.InverseTransformPosition(ElbowAim);
 }
 
 void AHorror_GameCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
@@ -108,6 +316,9 @@ void AHorror_GameCharacter::Tick(float DeltaSeconds)
 		CrouchEyeOffset = FMath::FInterpTo(CrouchEyeOffset, CrouchEyeTarget, DeltaSeconds, CrouchEaseSpeed);
 		FirstPersonCamera->SetRelativeLocation(CameraRestLocation + FVector(0.0f, 0.0f, CrouchEyeOffset));
 	}
+
+	// After the camera has settled, so the hold is aimed at where the eye actually is this frame
+	UpdateHeldAnalyzer(DeltaSeconds);
 }
 
 void AHorror_GameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -191,9 +402,12 @@ void AHorror_GameCharacter::DoLook(float Yaw, float Pitch)
 {
 	if (GetController() != nullptr)
 	{
+		// the player's own sensitivity from the settings screen; 1 when there is none
+		const float Sensitivity = UHorrorGameUserSettings::GetMouseSensitivityOrDefault();
+
 		// add yaw and pitch input to controller
-		AddControllerYawInput(Yaw);
-		AddControllerPitchInput(Pitch);
+		AddControllerYawInput(Yaw * Sensitivity);
+		AddControllerPitchInput(Pitch * Sensitivity);
 	}
 }
 
@@ -224,6 +438,9 @@ void AHorror_GameCharacter::ToggleAnalyzer()
 	const bool bRaise = !Analyzer->IsRaised();
 	Analyzer->SetRaised(bRaise);
 
+	// Held in hand, this is where the hand is headed; the arm gets there over AnalyzerRaiseTime
+	bAnalyzerWanted = bRaise;
+
 	if (bRaise)
 	{
 		// The frequency kept running while the analyzer was lowered, so open on the current value
@@ -233,18 +450,114 @@ void AHorror_GameCharacter::ToggleAnalyzer()
 
 void AHorror_GameCharacter::ToggleAnalyzerScreen()
 {
-	// The buttons are on the front of the device, so they are only in reach while it is up
-	if (Analyzer && Analyzer->IsRaised())
-	{
-		Analyzer->TogglePower();
-	}
+	PressAnalyzerButton(EAnalyzerButton::Screen);
 }
 
 void AHorror_GameCharacter::ToggleAnalyzerLight()
 {
-	if (Analyzer && Analyzer->IsRaised())
+	PressAnalyzerButton(EAnalyzerButton::Light);
+}
+
+void AHorror_GameCharacter::PressAnalyzerButton(EAnalyzerButton Button)
+{
+	// The buttons are on the front of the device, so they are only in reach while it is up
+	if (!Analyzer || !Analyzer->IsRaised() || Button == EAnalyzerButton::None)
+	{
+		return;
+	}
+
+	// Hung off the view there is no thumb to wait for
+	if (!HoldingBody.IsValid())
+	{
+		WorkAnalyzerButton(Button);
+		return;
+	}
+
+	if (PressingButton == EAnalyzerButton::None)
+	{
+		PressingButton = Button;
+		PressClock = 0.0f;
+		bPressLanded = false;
+	}
+	else
+	{
+		NextButton = Button;
+	}
+}
+
+void AHorror_GameCharacter::WorkAnalyzerButton(EAnalyzerButton Button)
+{
+	// Lowered while the thumb was on its way, the button is out of reach after all
+	if (!Analyzer || !Analyzer->IsRaised())
+	{
+		return;
+	}
+
+	if (Button == EAnalyzerButton::Screen)
+	{
+		Analyzer->TogglePower();
+	}
+	else if (Button == EAnalyzerButton::Light)
 	{
 		Analyzer->ToggleLight();
+	}
+}
+
+void AHorror_GameCharacter::UpdateAnalyzerPress(float DeltaSeconds, FRotator& OutThumbTurn, FVector2D& OutThumbCurl)
+{
+	const FAnalyzerThumbPose Rest = MakeThumbPose(AnalyzerThumbTurn, AnalyzerThumbCurl);
+	OutThumbTurn = Rest.Turn;
+	OutThumbCurl = Rest.Curl;
+
+	if (PressingButton == EAnalyzerButton::None)
+	{
+		return;
+	}
+
+	PressClock += DeltaSeconds;
+
+	const float Reach = FMath::Max(AnalyzerPressReachTime, 0.02f);
+	const float Hold = FMath::Max(AnalyzerPressHoldTime, 0.0f);
+	const float Back = FMath::Max(AnalyzerPressReturnTime, 0.02f);
+
+	// The button works the moment the thumb lands on it, not the moment the key goes down
+	if (!bPressLanded && PressClock >= Reach)
+	{
+		bPressLanded = true;
+		WorkAnalyzerButton(PressingButton);
+	}
+
+	// How far along the way to the button the thumb is: out, a moment down on it, and back
+	float Along;
+	if (PressClock < Reach)
+	{
+		Along = FMath::SmoothStep(0.0f, 1.0f, PressClock / Reach);
+	}
+	else if (PressClock < Reach + Hold)
+	{
+		Along = 1.0f;
+	}
+	else
+	{
+		Along = 1.0f - FMath::SmoothStep(0.0f, 1.0f, (PressClock - Reach - Hold) / Back);
+	}
+
+	// Up off the case to over the button for the first part of the way, then down onto it
+	static constexpr float AimAlong = 0.6f;
+	const FAnalyzerButtonPress& Press = PressingButton == EAnalyzerButton::Screen ? AnalyzerScreenPress : AnalyzerLightPress;
+	const FAnalyzerThumbPose Thumb = Along < AimAlong
+		? BlendThumb(Rest, Press.Aim, Along / AimAlong)
+		: BlendThumb(Press.Aim, Press.Press, (Along - AimAlong) / (1.0f - AimAlong));
+	OutThumbTurn = Thumb.Turn;
+	OutThumbCurl = Thumb.Curl;
+
+	// Back at rest: on to the press that was waiting, if there is one
+	if (PressClock >= Reach + Hold + Back)
+	{
+		PressingButton = NextButton;
+		NextButton = EAnalyzerButton::None;
+		PressClock = 0.0f;
+		bPressLanded = false;
 	}
 }
 

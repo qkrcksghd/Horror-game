@@ -28,9 +28,22 @@ public:
 
 	AAnalyzerDevice();
 
-	/** Show or hide the whole device */
+	/**
+	 *  Bring the device up to be read, or take it down again. Its buttons and its lamp only work up.
+	 *  Whether a lowered device also disappears is bHideWhenLowered's business.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Analyzer")
 	void SetRaised(bool bRaised);
+
+	/**
+	 *  Put the device out of sight when it is lowered, as if pocketed.
+	 *
+	 *  Right for a device that pops up in front of the view and nowhere else. A carrier that keeps it
+	 *  in hand clears this, because then lowering it is a matter of where the hand is, not whether
+	 *  the device exists.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer")
+	bool bHideWhenLowered = true;
 
 	UFUNCTION(BlueprintPure, Category="Analyzer")
 	bool IsRaised() const;
@@ -210,6 +223,9 @@ protected:
 	/** The lamp's own switch, separate from the screen's */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Analyzer|Power")
 	bool bLightOn = false;
+
+	/** Up to be read, as opposed to merely visible: a device held at the hip is lowered but still there */
+	bool bIsRaised = false;
 
 	/** Send the current screen and lamp state to the screen and the lamp */
 	void PushPowerState();

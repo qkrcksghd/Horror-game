@@ -18,6 +18,7 @@
 | **사운드 33종** | Sonniss GDC Game Audio Bundle | 로열티 프리(GDC 번들) | 불필요 | ✅ (제품에 사용 O, 사운드 단독 재판매 X) | 번들 동봉 라이선스 txt |
 | **애니메이션** (Nervously Look Around, Driving, Entering Car, Removing Driver, Standing Using Touchscreen Tablet, Texting And Walking 등) | Adobe **Mixamo** | 로열티 프리 | 불필요 | ✅ (프로젝트 내 사용) | Adobe/Mixamo 약관 |
 | **귀신 3D 모델** (Tattered Apparition) | **Meshy AI** 생성 | 생성 콘텐츠 — 플랜별 상이 | 플랜 따라 상이 | ⚠️ **플랜 확인 필수** | 무료 플랜은 상업 제한/CC-BY일 수 있음 → 유료 플랜 상업권 확인 |
+| **나눔명조 (NanumMyeongjo) 폰트** — 메인 메뉴 | NAVER (NHN Corporation), Google Fonts 배포본 | SIL Open Font License 1.1 | 라이선스 전문 동봉 | ✅ (게임에 포함 배포 O, 폰트 단독 판매 X) | 배포물에 OFL 전문 포함, 폰트 이름을 바꿔 수정본 배포 시 'Nanum' 이름 사용 금지 |
 
 ## ⚠️ 특히 확인할 것
 
@@ -45,6 +46,8 @@ Animations — Adobe Mixamo
 Sound Effects & Ambience — Sonniss GDC Game Audio Bundle
 
 3D Model (Apparition) — created with Meshy AI
+
+Font — NanumMyeongjo, Copyright (c) 2010 NHN Corporation, SIL Open Font License 1.1
 ```
 
 ## 출시 전 체크리스트
@@ -54,4 +57,5 @@ Sound Effects & Ambience — Sonniss GDC Game Audio Bundle
 - [ ] Sonniss 번들 라이선스 txt 보관 및 조건 확인
 - [ ] Mixamo/Adobe 약관 확인
 - [ ] UE 크레딧 문구 인게임 반영
+- [ ] 나눔명조 OFL 전문(`Horror_Game/Content/UI/MainMenu/Fonts/OFL.txt`)을 배포 폴더에 함께 넣기
 - [ ] 새 서드파티 에셋 추가 시 이 문서에 한 줄 추가

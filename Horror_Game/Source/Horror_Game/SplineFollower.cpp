@@ -7,6 +7,7 @@
 #include "DialogueSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "Horror_Game.h"
+#include "NpcWalkAnimInstance.h"
 
 ASplineFollower::ASplineFollower()
 {
@@ -28,8 +29,13 @@ void ASplineFollower::BeginPlay()
 	Spline = FindSpline();
 
 	// Standing still is the pose to be in whether or not there is anywhere to go yet: most of these
-	// start the level in a car with no leg assigned until the first scene ends.
-	PushAnimation(false);
+	// start the level in a car with no leg assigned until the first scene ends. Fitted legs start out
+	// standing on their own.
+	SetUpFittedLegs();
+	if (FittedMeshes.Num() == 0)
+	{
+		PushAnimation(false);
+	}
 
 	if (!Spline)
 	{
@@ -256,28 +262,128 @@ void ASplineFollower::PlaceAt(float Distance, float DeltaSeconds)
 	SetActorLocationAndRotation(Location, FRotator(0.0f, Yaw, 0.0f));
 }
 
+void ASplineFollower::SetUpFittedLegs()
+{
+	FittedMeshes.Reset();
+	ClipSpeed = 0.0f;
+
+	if (!bFitStrideToPace || !WalkAnimation)
+	{
+		return;
+	}
+
+	// The clip's own pace, read off its root. An in-place clip keeps its travel there and locks the
+	// root on playback; one that walks off on its pelvis instead has nothing here to measure, and its
+	// stride cannot be stretched without dragging the body along with it.
+	const double Length = WalkAnimation->GetPlayLength();
+	const FVector Travelled =
+		WalkAnimation->ExtractRootTrackTransform(FAnimExtractContext(Length), nullptr).GetTranslation()
+		- WalkAnimation->ExtractRootTrackTransform(FAnimExtractContext(0.0), nullptr).GetTranslation();
+
+	if (Length <= 0.0 || Travelled.Size2D() < 10.0)
+	{
+		UE_LOG(LogHorror_Game, Warning, TEXT("'%s': walk '%s' carries no travel on its root, so its stride cannot be fitted to the pace. Use an in-place _RM clip; playing it at WalkPlayRate instead."),
+			*GetNameSafe(this), *GetNameSafe(WalkAnimation));
+		return;
+	}
+
+	ClipSpeed = Travelled.Size2D() / Length;
+
+	TArray<USkeletalMeshComponent*> Meshes;
+	GetComponents(Meshes);
+
+	for (USkeletalMeshComponent* Mesh : Meshes)
+	{
+		// Only the meshes the walk was made for; a face rig has a skeleton of its own
+		const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
+		if (!Asset || Asset->GetSkeleton() != WalkAnimation->GetSkeleton())
+		{
+			continue;
+		}
+
+		Mesh->SetAnimInstanceClass(UNpcWalkAnimInstance::StaticClass());
+		UNpcWalkAnimInstance* Legs = Cast<UNpcWalkAnimInstance>(Mesh->GetAnimInstance());
+		if (!Legs)
+		{
+			continue;
+		}
+
+		const bool bIdleFits = IdleAnimation && IdleAnimation->GetSkeleton() == WalkAnimation->GetSkeleton();
+		Legs->WalkAnimation = WalkAnimation;
+		Legs->StandAnimation = bIdleFits ? IdleAnimation.Get() : nullptr;
+		Legs->StandPoseTime = static_cast<float>(Length) * IdlePoseFraction;
+		Legs->BlendTime = WalkBlendTime;
+		Legs->StrideAxis = Travelled.GetSafeNormal2D();
+
+		FittedMeshes.Add(Mesh);
+	}
+}
+
+void ASplineFollower::DriveFittedLegs(float Pace)
+{
+	if (FittedMeshes.Num() == 0 || ClipSpeed <= 0.0f)
+	{
+		return;
+	}
+
+	// Share the difference between the path's pace and the clip's between a longer stride and a quicker
+	// one, the way a person speeds up, so neither stretches far. Whatever the stride cannot take up
+	// within its limits goes on the play rate, so the planted foot still keeps pace with the ground.
+	const bool bWalking = Pace > UE_KINDA_SMALL_NUMBER;
+	const float Ratio = Pace / ClipSpeed;
+	const float Stride = bWalking ? FMath::Clamp(FMath::Sqrt(Ratio), MinStrideScale, MaxStrideScale) : 1.0f;
+	const float Rate = bWalking ? Ratio / Stride : 1.0f;
+
+	for (const TWeakObjectPtr<USkeletalMeshComponent>& Weak : FittedMeshes)
+	{
+		USkeletalMeshComponent* Mesh = Weak.Get();
+		UNpcWalkAnimInstance* Legs = Mesh ? Cast<UNpcWalkAnimInstance>(Mesh->GetAnimInstance()) : nullptr;
+		if (!Legs)
+		{
+			continue;
+		}
+
+		Legs->bWalking = bWalking;
+
+		// On stopping, leave the last stride in place: the walk is still being blended out on it
+		if (bWalking)
+		{
+			Legs->PlayRate = Rate;
+			Legs->StrideScale = Stride;
+		}
+	}
+}
+
 void ASplineFollower::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	// The legs follow whatever the actor is actually doing, which includes standing through the
-	// wait before it sets off and standing again the moment it arrives
-	PushAnimation(IsMoving());
-	if (IsMoving())
+	if (FittedMeshes.Num() == 0)
 	{
-		// Hurrying is the same walk taken quicker, so the feet keep up with the ground
-		SetWalkPlayRate(PathQueue.Num() > 0 ? WalkPlayRate * CatchUpSpeed : WalkPlayRate);
+		// The legs follow whatever the actor is actually doing, which includes standing through the
+		// wait before it sets off and standing again the moment it arrives
+		PushAnimation(IsMoving());
+		if (IsMoving())
+		{
+			// Hurrying is the same walk taken quicker, so the feet keep up with the ground
+			SetWalkPlayRate(PathQueue.Num() > 0 ? WalkPlayRate * CatchUpSpeed : WalkPlayRate);
+		}
 	}
 
+	DriveFittedLegs(Travel(DeltaSeconds));
+}
+
+float ASplineFollower::Travel(float DeltaSeconds)
+{
 	if (!Spline || !bMoving)
 	{
-		return;
+		return 0.0f;
 	}
 
 	if (TimeUntilStart > 0.0f)
 	{
 		TimeUntilStart -= DeltaSeconds;
-		return;
+		return 0.0f;
 	}
 
 	float Pace = PathQueue.Num() > 0 ? Speed * CatchUpSpeed : Speed;
@@ -316,9 +422,10 @@ void ASplineFollower::Tick(float DeltaSeconds)
 			}
 
 			TakeQueuedPath();
-			return;
+			return Pace;
 		}
 	}
 
 	PlaceAt(DistanceAlongPath, DeltaSeconds);
+	return Pace;
 }

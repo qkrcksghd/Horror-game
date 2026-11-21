@@ -7,6 +7,7 @@
 #include "SplineFollower.generated.h"
 
 class USplineComponent;
+class USkeletalMeshComponent;
 class ADialogueSequence;
 
 /** Fired on reaching the end of a path that does not loop, so a blueprint can take it from there */
@@ -145,13 +146,40 @@ public:
 	float IdlePoseFraction = 0.25f;
 
 	/**
-	 *  How fast to run the walk clip.
+	 *  How fast to run the walk clip, when the stride is not being fitted to the pace.
 	 *
 	 *  The clip was authored at whatever pace its animator walked at, and the path is travelled at
-	 *  Speed, so the two rarely agree and the feet skate. Dial this until they stop.
+	 *  Speed, so the two rarely agree and the feet skate. Dial this until they stop. With
+	 *  bFitStrideToPace on, the play rate is worked out every frame instead and this is not used.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Path|Animation", meta = (ClampMin = "0.05"))
 	float WalkPlayRate = 1.0f;
+
+	/**
+	 *  Fit the legs to the pace by taking longer steps as well as quicker ones.
+	 *
+	 *  Quickening the clip alone makes anything faster than its own pace whir its legs like a film run
+	 *  fast. A person who hurries mostly lengthens their stride, so this does both, and bends the legs
+	 *  with IK so the stretched feet still land. It follows the pace actually walked, so the feet also
+	 *  stay put while slowing into a corner or hurrying to catch up.
+	 *
+	 *  Needs an in-place clip that keeps its travel on the root (the _RM ones), because that travel is
+	 *  how the clip's own pace is measured. A clip without it falls back to WalkPlayRate.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Path|Animation")
+	bool bFitStrideToPace = true;
+
+	/** Longest step to stretch to, as a multiple of the clip's own. Past about 1.4 it reads as lunging. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Path|Animation", meta = (ClampMin = "1.0", ClampMax = "2.0"))
+	float MaxStrideScale = 1.35f;
+
+	/** Shortest step to shrink to when slowing down, as a multiple of the clip's own */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Path|Animation", meta = (ClampMin = "0.3", ClampMax = "1.0"))
+	float MinStrideScale = 0.8f;
+
+	/** Seconds to blend between walking and standing, so setting off and stopping do not snap */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Path|Animation", meta = (ClampMin = "0.0"))
+	float WalkBlendTime = 0.25f;
 
 	/** How far along the path it has travelled, in centimetres */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Path")
@@ -231,6 +259,24 @@ private:
 
 	/** Take the next leg off the queue, if the walk that just ended left one there */
 	void TakeQueuedPath();
+
+	/** Move along the path for this frame. Returns the pace walked, in centimetres a second; 0 when standing. */
+	float Travel(float DeltaSeconds);
+
+	/**
+	 *  Hand the legs of every mesh the walk belongs to over to UNpcWalkAnimInstance, if the clip can
+	 *  be measured. Leaves FittedMeshes empty, and the old single-clip playback in charge, if not.
+	 */
+	void SetUpFittedLegs();
+
+	/** Tell the fitted legs how fast the walker is going this frame */
+	void DriveFittedLegs(float Pace);
+
+	/** Meshes whose legs are fitted to the pace rather than just played */
+	TArray<TWeakObjectPtr<USkeletalMeshComponent>> FittedMeshes;
+
+	/** Centimetres a second the walk clip covers at its own pace, measured off its root */
+	float ClipSpeed = 0.0f;
 
 	/**
 	 *  Legs handed over while this one was still being walked.
