@@ -5,10 +5,22 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "AnalyzerScreenWidget.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 AAnalyzerDevice::AAnalyzerDevice()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// Ticks after everything else, so every hidden source has reported before the screen is told
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> Beep(
+		TEXT("/Game/Sound/PM_LFT_47_UI__HUD__Short__Terminal__Beep__Lofi__Reto__Scifi__Menu__Action__C.PM_LFT_47_UI__HUD__Short__Terminal__Beep__Lofi__Reto__Scifi__Menu__Action__C"));
+	if (Beep.Succeeded())
+	{
+		PingSound = Beep.Object;
+	}
 
 	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -173,4 +185,67 @@ void AAnalyzerDevice::SetScanning(bool bOn)
 void AAnalyzerDevice::ToggleScan()
 {
 	SetScanning(!bScanning);
+}
+
+void AAnalyzerDevice::ReportAnomaly(float Signal, float Lock)
+{
+	PendingSignal = FMath::Max(PendingSignal, Signal);
+	PendingLock = FMath::Max(PendingLock, Lock);
+}
+
+void AAnalyzerDevice::AnnounceAnomalyFound()
+{
+	PendingSignal = 0.0f;
+	PendingLock = 0.0f;
+	UntilPing = PingSlowest;
+
+	if (UAnalyzerScreenWidget* Readout = GetScreen())
+	{
+		Readout->ShowAnomalyFound();
+	}
+}
+
+void AAnalyzerDevice::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	// A device that is not scanning hears nothing, whatever is reporting to it
+	const float Signal = bScanning ? PendingSignal : 0.0f;
+	const float Lock = bScanning ? PendingLock : 0.0f;
+	PendingSignal = 0.0f;
+	PendingLock = 0.0f;
+
+	UAnalyzerScreenWidget* Readout = GetScreen();
+	if (Readout)
+	{
+		Readout->SetAnomaly(Signal, Lock);
+	}
+
+	const float Threshold = Readout ? Readout->SignalThreshold : 0.04f;
+	if (Signal < Threshold)
+	{
+		// The first ping comes quickly once something does come into range, not a full interval later
+		UntilPing = FMath::Min(UntilPing, 0.15f);
+		return;
+	}
+
+	UntilPing -= DeltaSeconds;
+	if (UntilPing > 0.0f)
+	{
+		return;
+	}
+
+	// Held on the source it rattles at full rate; otherwise the rate follows the signal, eased so the
+	// last few metres are where it really picks up
+	const float Urgency = Lock > 0.01f ? 1.0f : FMath::Pow(Signal, 1.6f);
+	UntilPing = FMath::Lerp(PingSlowest, PingFastest, Urgency);
+
+	if (PingSound)
+	{
+		UGameplayStatics::PlaySound2D(this, PingSound, PingVolume, FMath::Lerp(0.85f, 1.3f, Urgency));
+	}
+	if (Readout)
+	{
+		Readout->Ping();
+	}
 }

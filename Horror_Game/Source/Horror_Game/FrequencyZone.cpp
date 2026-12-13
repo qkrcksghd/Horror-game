@@ -4,7 +4,9 @@
 #include "Components/BoxComponent.h"
 #include "DialogueSequence.h"
 #include "Engine/World.h"
+#include "Horror_Game.h"
 #include "Horror_GameCharacter.h"
+#include "SplineFollower.h"
 #include "TimerManager.h"
 
 AFrequencyZone::AFrequencyZone()
@@ -70,10 +72,44 @@ void AFrequencyZone::Apply(AActor* Other)
 	// The reading moves first, so anything the conversation then says about it is already true
 	Character->SetFrequency(ZoneFrequency);
 
-	if (StartDialogue)
+	FiredAt = GetWorld()->GetTimeSeconds();
+	StartWhenReady();
+}
+
+void AFrequencyZone::StartWhenReady()
+{
+	if (!StartDialogue)
 	{
-		StartDialogue->Play();
+		return;
 	}
+
+	bool bAllThere = true;
+	for (const ASplineFollower* Other : WaitFor)
+	{
+		if (Other && !Other->HasArrived())
+		{
+			bAllThere = false;
+			break;
+		}
+	}
+
+	const bool bTooLong = MaxWait > 0.0f && GetWorld()->GetTimeSeconds() - FiredAt >= MaxWait;
+	if (!bAllThere && !bTooLong)
+	{
+		// Someone in it is still on the way: look again shortly rather than tick for it
+		if (!GetWorldTimerManager().IsTimerActive(WaitTimer))
+		{
+			GetWorldTimerManager().SetTimer(WaitTimer, this, &AFrequencyZone::StartWhenReady, 0.2f, true);
+		}
+		return;
+	}
+
+	if (bTooLong && !bAllThere)
+	{
+		UE_LOG(LogHorror_Game, Warning, TEXT("'%s' gave up waiting for everyone after %.0f s."), *GetNameSafe(this), MaxWait);
+	}
+	GetWorldTimerManager().ClearTimer(WaitTimer);
+	StartDialogue->Play();
 }
 
 void AFrequencyZone::OnPlayerEntered(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,

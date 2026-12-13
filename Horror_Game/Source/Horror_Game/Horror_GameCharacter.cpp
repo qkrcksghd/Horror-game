@@ -14,6 +14,7 @@
 #include "Animation/AnimSequenceBase.h"
 #include "Engine/SkeletalMesh.h"
 #include "AnalyzerDevice.h"
+#include "CrouchZone.h"
 #include "HorrorGameUserSettings.h"
 #include "Horror_Game.h"
 #include "NpcWalkAnimInstance.h"
@@ -59,6 +60,13 @@ AHorror_GameCharacter::AHorror_GameCharacter()
 	GetCharacterMovement()->MinAnalogWalkSpeed = 20.f;
 	GetCharacterMovement()->BrakingDecelerationWalking = 2000.f;
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
+
+	// Crouch zones (the attic hatch) crouch the body on their own, and by default a crouched body may not step
+	// off a ledge: coming down the attic ladder it then stood stuck on the edge of the walk ramp.
+	GetCharacterMovement()->bCanWalkOffLedgesWhenCrouching = true;
+
+	// There is a crouch key now, in place of the jump
+	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
 
 	// Create the first person camera at eye height on the capsule.
 	// The body is visible to its owner, so the camera must clear the shoulders: the head bone
@@ -130,6 +138,10 @@ void AHorror_GameCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	CameraRestLocation = FirstPersonCamera->GetRelativeLocation();
+
+	BaseWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
+	BaseCrouchSpeed = GetCharacterMovement()->MaxWalkSpeedCrouched;
+	LastStepLocation = GetActorLocation();
 
 	// The mount has already built the device by now; the character only has to find it again
 	Analyzer = Cast<AAnalyzerDevice>(AnalyzerMount->GetChildActor());
@@ -250,6 +262,10 @@ void AHorror_GameCharacter::UpdateHeldAnalyzer(float DeltaSeconds)
 	const float Pace = GetVelocity().Size2D();
 	const bool bWalking = Pace > 10.0f && BodyWalkClipSpeed > 0.0f;
 	Legs->bWalking = bWalking;
+
+	// Ducked down, the hips go down with the eye and the knees bend under them, so the view stays at the
+	// head rather than sinking into the chest of a body still standing up straight
+	Legs->CrouchDrop = GetCrouchDip();
 	if (bWalking)
 	{
 		const float Ratio = Pace / BodyWalkClipSpeed;
@@ -296,6 +312,86 @@ void AHorror_GameCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHa
 	// where it was and let it sink only as far as a duck of the head.
 	CrouchEyeOffset += ScaledHalfHeightAdjust;
 	CrouchEyeTarget = FMath::Max(ScaledHalfHeightAdjust - MaxCrouchDip, 0.0f);
+	CrouchHeightAdjust = ScaledHalfHeightAdjust;
+}
+
+float AHorror_GameCharacter::GetCrouchDip() const
+{
+	// Crouched, the capsule is CrouchHeightAdjust lower and the camera is held up by CrouchEyeOffset of it;
+	// standing again, the camera is held down by -CrouchEyeOffset until it has risen
+	const float Dip = bIsCrouched ? CrouchHeightAdjust - CrouchEyeOffset : -CrouchEyeOffset;
+	return FMath::Max(Dip, 0.0f);
+}
+
+void AHorror_GameCharacter::ToggleCrouch()
+{
+	if (IsSeated())
+	{
+		return;
+	}
+
+	bCrouchHeld = !bCrouchHeld;
+	if (bCrouchHeld)
+	{
+		Crouch();
+		return;
+	}
+
+	// Under the attic hatch the passage keeps them down; it stands them up itself on the way out
+	TArray<AActor*> Passages;
+	GetOverlappingActors(Passages, ACrouchZone::StaticClass());
+	if (Passages.Num() == 0)
+	{
+		UnCrouch();
+	}
+}
+
+void AHorror_GameCharacter::UnCrouch(bool bClientSimulation)
+{
+	// Ducked down by choice: only the crouch key stands them up
+	if (bCrouchHeld && !bClientSimulation)
+	{
+		return;
+	}
+	Super::UnCrouch(bClientSimulation);
+}
+
+void AHorror_GameCharacter::UpdateStairPace(float DeltaSeconds)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!Movement || BaseWalkSpeed <= 0.0f || DeltaSeconds <= 0.0f)
+	{
+		return;
+	}
+
+	const FVector Here = GetActorLocation();
+	const FVector Step = Here - LastStepLocation;
+	LastStepLocation = Here;
+
+	// The capsule takes a stair as a run of small jumps up, so look at the last third of a second together
+	const float Fade = FMath::Exp(-DeltaSeconds / 0.3f);
+	if (Movement->IsMovingOnGround() && Step.Size2D() < 100.0f)
+	{
+		RecentRun = RecentRun * Fade + static_cast<float>(Step.Size2D());
+		RecentRise = RecentRise * Fade + static_cast<float>(FMath::Abs(Step.Z));
+	}
+	else
+	{
+		RecentRun *= Fade;
+		RecentRise *= Fade;
+	}
+
+	// Standing still says nothing about the ground underfoot: keep what was last decided
+	if (RecentRun > 4.0f)
+	{
+		const float Slope = RecentRise / RecentRun;
+		bOnStair = bOnStair ? Slope > StairSlope * 0.6f : Slope > StairSlope;
+	}
+
+	StairBlend = FMath::FInterpConstantTo(StairBlend, bOnStair ? 1.0f : 0.0f, DeltaSeconds, 3.0f);
+	const float Scale = FMath::Lerp(1.0f, StairSpeedScale, StairBlend);
+	Movement->MaxWalkSpeed = BaseWalkSpeed * Scale;
+	Movement->MaxWalkSpeedCrouched = BaseCrouchSpeed * Scale;
 }
 
 void AHorror_GameCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
@@ -307,14 +403,123 @@ void AHorror_GameCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalf
 	CrouchEyeTarget = 0.0f;
 }
 
+void AHorror_GameCharacter::SitIn(USceneComponent* Seat, UAnimSequenceBase* Pose, float ArmsDown)
+{
+	USkeletalMeshComponent* Body = HoldingBody.Get();
+	if (!Seat)
+	{
+		return;
+	}
+
+	// Nobody rides along ducked down
+	if (bCrouchHeld)
+	{
+		bCrouchHeld = false;
+		UnCrouch();
+	}
+
+	// Nowhere to walk to. The capsule keeps its collision: the zones along the road notice the player
+	// by overlapping it, and riding along bolted to the seat it never sweeps into anything anyway.
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+
+	// The view turns on its own; the body stays facing up the car
+	bUseControllerRotationYaw = false;
+
+	// The seat is where the body's feet go and which way it faces. The capsule sits above them by
+	// however far the body hangs below it.
+	// Measured from the actor rather than read off the body's own parent, which may be another mesh
+	const USceneComponent* BodyOrMesh = Body ? static_cast<USceneComponent*>(Body) : GetMesh();
+	const FTransform BodyRest = BodyOrMesh->GetComponentTransform().GetRelativeTransform(GetActorTransform());
+	AttachToComponent(Seat, FAttachmentTransformRules(EAttachmentRule::SnapToTarget, EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, false));
+	SetActorRelativeLocation(-BodyRest.GetLocation());
+
+	if (UNpcWalkAnimInstance* Legs = Body ? Cast<UNpcWalkAnimInstance>(Body->GetAnimInstance()) : nullptr)
+	{
+		Legs->SeatedAnimation = Pose;
+		Legs->SeatedArmsDown = ArmsDown;
+		Legs->bSeated = Pose != nullptr;
+		Legs->bWalking = false;
+	}
+
+	SeatedIn = Seat;
+	LastSeatYaw = Seat->GetComponentRotation().Yaw;
+}
+
+void AHorror_GameCharacter::StandUp(const FTransform& Where)
+{
+	if (!SeatedIn.IsValid())
+	{
+		return;
+	}
+	SeatedIn.Reset();
+
+	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	SetActorLocationAndRotation(Where.GetLocation(), FRotator(0.0f, Where.Rotator().Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+	if (Controller)
+	{
+		FRotator View = Controller->GetControlRotation();
+		View.Yaw = Where.Rotator().Yaw;
+		Controller->SetControlRotation(View);
+	}
+
+	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	bUseControllerRotationYaw = true;
+	FirstPersonCamera->SetRelativeLocation(CameraRestLocation + FVector(0.0f, 0.0f, CrouchEyeOffset));
+
+	if (UNpcWalkAnimInstance* Legs = HoldingBody.IsValid() ? Cast<UNpcWalkAnimInstance>(HoldingBody->GetAnimInstance()) : nullptr)
+	{
+		Legs->bSeated = false;
+	}
+}
+
+void AHorror_GameCharacter::UpdateSeated()
+{
+	USceneComponent* Seat = SeatedIn.Get();
+	if (!Seat)
+	{
+		return;
+	}
+
+	// Turn the view with the seat, so a bend in the road does not swing it round to the side window,
+	// and keep it within a look over the shoulder of straight ahead
+	const float SeatYaw = Seat->GetComponentRotation().Yaw;
+	if (Controller)
+	{
+		FRotator View = Controller->GetControlRotation();
+		View.Yaw += FMath::FindDeltaAngleDegrees(LastSeatYaw, SeatYaw);
+		const float FromSeat = FMath::Clamp(FMath::FindDeltaAngleDegrees(SeatYaw, View.Yaw), -SeatedLookLimit, SeatedLookLimit);
+		View.Yaw = SeatYaw + FromSeat;
+		Controller->SetControlRotation(View);
+	}
+	LastSeatYaw = SeatYaw;
+
+	// The eye goes where the seated head is, which is well below where it sits on a standing capsule
+	USkeletalMeshComponent* Body = HoldingBody.IsValid() ? HoldingBody.Get() : GetMesh();
+	if (Body && Body->GetBoneIndex(TEXT("head")) != INDEX_NONE)
+	{
+		const FVector Head = Body->GetSocketLocation(TEXT("head"));
+		const FVector Eye = Head + GetActorQuat().RotateVector(SeatedEyeOffset);
+		FirstPersonCamera->SetWorldLocation(Eye);
+	}
+}
+
 void AHorror_GameCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!FMath::IsNearlyEqual(CrouchEyeOffset, CrouchEyeTarget, 0.01f))
+	if (SeatedIn.IsValid())
 	{
-		CrouchEyeOffset = FMath::FInterpTo(CrouchEyeOffset, CrouchEyeTarget, DeltaSeconds, CrouchEaseSpeed);
-		FirstPersonCamera->SetRelativeLocation(CameraRestLocation + FVector(0.0f, 0.0f, CrouchEyeOffset));
+		UpdateSeated();
+	}
+	else
+	{
+		if (!FMath::IsNearlyEqual(CrouchEyeOffset, CrouchEyeTarget, 0.01f))
+		{
+			CrouchEyeOffset = FMath::FInterpTo(CrouchEyeOffset, CrouchEyeTarget, DeltaSeconds, CrouchEaseSpeed);
+			FirstPersonCamera->SetRelativeLocation(CameraRestLocation + FVector(0.0f, 0.0f, CrouchEyeOffset));
+		}
+		UpdateStairPace(DeltaSeconds);
 	}
 
 	// After the camera has settled, so the hold is aimed at where the eye actually is this frame
@@ -326,9 +531,15 @@ void AHorror_GameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	// Set up action bindings
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
 		
-		// Jumping
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+		// Crouching, on the crouch key and on what used to be the jump key: nobody jumps in here
+		if (CrouchAction)
+		{
+			EnhancedInputComponent->BindAction(CrouchAction, ETriggerEvent::Started, this, &AHorror_GameCharacter::ToggleCrouch);
+		}
+		if (JumpAction && JumpAction != CrouchAction)
+		{
+			EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &AHorror_GameCharacter::ToggleCrouch);
+		}
 
 		// Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AHorror_GameCharacter::Move);
@@ -413,14 +624,13 @@ void AHorror_GameCharacter::DoLook(float Yaw, float Pitch)
 
 void AHorror_GameCharacter::DoJumpStart()
 {
-	// signal the character to jump
-	Jump();
+	// The jump press crouches now
+	ToggleCrouch();
 }
 
 void AHorror_GameCharacter::DoJumpEnd()
 {
-	// signal the character to stop jumping
-	StopJumping();
+	// The crouch is a toggle: letting go changes nothing
 }
 
 bool AHorror_GameCharacter::IsAnalyzerRaised() const

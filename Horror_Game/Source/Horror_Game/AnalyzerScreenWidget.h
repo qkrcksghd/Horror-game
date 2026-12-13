@@ -208,6 +208,45 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Power", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float DeadGlassTint = 0.1f;
 
+	/** Status line while something nearby is giving off a signal */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly")
+	FText SignalLabel;
+
+	/** Status line while the device is held on the source and settling on it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly")
+	FText LockingLabel;
+
+	/** Status line for a moment once the source has been pinned down */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly")
+	FText FoundLabel;
+
+	/** How long FoundLabel stays up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly", meta = (ClampMin = "0.1"))
+	float FoundHold = 2.5f;
+
+	/** Below this the signal is too faint to mention: the screen goes on reading the room as usual */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float SignalThreshold = 0.04f;
+
+	/**
+	 *  How strong a hidden source reads from where the device is, 0 to 1, and how far the device has
+	 *  settled on it, 0 to 1. Sent every frame something is in range; the bar under the trace shows
+	 *  them in place of the room's own agitation.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Analyzer|Anomaly")
+	void SetAnomaly(float InSignal, float InLock);
+
+	/** Kick the trace, in time with the ping the device makes */
+	UFUNCTION(BlueprintCallable, Category="Analyzer|Anomaly")
+	void Ping();
+
+	/** The source has been pinned down: say so for a moment */
+	UFUNCTION(BlueprintCallable, Category="Analyzer|Anomaly")
+	void ShowAnomalyFound();
+
+	UFUNCTION(BlueprintPure, Category="Analyzer|Anomaly")
+	float GetAnomalySignal() const { return AnomalySignal; }
+
 	/** Switch the glass on or off */
 	UFUNCTION(BlueprintCallable, Category="Analyzer|Power")
 	void SetPowered(bool bOn);
@@ -263,4 +302,14 @@ private:
 
 	/** Counts up only while the reading is past the bottom of the scale */
 	float TimeDead = 0.0f;
+
+	/** What the status line is showing about a source, so it is only rewritten when that changes */
+	enum class EAnomalyState : uint8 { None, Signal, Locking, Found };
+	EAnomalyState AnomalyState = EAnomalyState::None;
+	EAnomalyState GetAnomalyState() const;
+
+	float AnomalySignal = 0.0f;
+	float AnomalyLock = 0.0f;
+	float FoundLeft = 0.0f;
+	float SincePing = 10.0f;
 };

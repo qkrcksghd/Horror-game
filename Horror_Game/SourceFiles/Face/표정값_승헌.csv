@@ -1,0 +1,14 @@
+﻿번호,표정,레퍼런스,browDownL,browDownR,browLateralL,browLateralR,browRaiseInL,browRaiseInR,browRaiseOuterL,browRaiseOuterR,eyeBlinkL,eyeBlinkR,eyeCheekRaiseL,eyeCheekRaiseR,eyeLookLeftL,eyeLookLeftR,eyeLowerLidDownL,eyeLowerLidDownR,eyeRelaxL,eyeRelaxR,eyeUpperLidUpL,eyeUpperLidUpR,eyeWidenL,eyeWidenR,jawChinRaiseDL,jawChinRaiseDR,jawChinRaiseUL,jawChinRaiseUR,jawClenchL,jawClenchR,jawOpen,mouthCornerDepressL,mouthCornerDepressR,mouthCornerPullL,mouthCornerPullR,mouthCornerWideL,mouthCornerWideR,mouthDimpleL,mouthDimpleR,mouthFunnelDL,mouthFunnelDR,mouthFunnelUL,mouthFunnelUR,mouthLipsPressL,mouthLipsPressR,mouthLowerLipDepressL,mouthLowerLipDepressR,mouthSharpCornerPullL,mouthStretchL,mouthStretchR,mouthUpperLipRaiseL,mouthUpperLipRaiseR,neckStretchL,neckStretchR,noseWrinkleL,noseWrinkleR,eyeLowerLidUpL,eyeLowerLidUpR,eyeSquintInnerL,eyeSquintInnerR,eyeFaceScrunchL,eyeFaceScrunchR
+01,겁에질림,FACS 근육 조합 / 게임용(승헌),,,0.4,0.4,0.7,0.65,0.35,0.3,,,,,,,,,,,0.3,0.3,0.8,0.8,,,,,,,0.14,,,,,,,,,,,,,,,0.1,0.1,,0.6,0.55,,,0.12,0.12,,,0.2,0.2,,,,
+02,깜짝놀람,FACS 근육 조합 / 게임용(승헌),,,,,0.6,0.6,0.6,0.55,,,,,,,,,,,0.3,0.3,0.8,0.8,,,,,,,0.22,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+03,비명,FACS 근육 조합 / 게임용(승헌),,,0.45,0.45,0.65,0.6,0.35,0.3,,,,,,,,,,,0.35,0.35,0.85,0.85,,,,,,,0.55,,,,,0.25,0.25,,,,,,,,,0.3,0.3,,0.85,0.8,0.2,0.2,0.3,0.3,,,0.25,0.25,,,,
+04,넋나감,image-gen-4.png / 게임용(승헌),,,,,0.4,0.4,,,0.05,0.05,,,,,,,0.25,0.25,,,,,,,,,,,0.12,0.15,0.15,,,,,,,,,,,,,0.2,0.2,,,,,,,,,,,,,,,
+05,불안,image-gen-5.png / 게임용(승헌),,,0.56,0.56,0.56,0.56,,,,,,,0.56,0.56,,,,,0.4,0.4,0.6,0.6,0.28,0.28,0.28,0.28,,,,0.21,0.21,,,,,,,,,,,0.42,0.42,,,,,,,,,,,,,,,,,
+06,걱정,image-gen-6.png / 게임용(승헌),,,0.49,0.49,0.7,0.7,,,,,,,,,,,,,0.4,0.4,0.6,0.6,0.35,0.35,0.28,0.28,,,,0.21,0.21,,,,,,,,,,,0.28,0.28,,,,,,,,,,,,,,,,,
+07,공포경계,FACS 근육 조합 / 게임용(승헌),,,0.4,0.4,0.35,0.3,,,,,,,,,,,,,0.15,0.15,0.65,0.65,,,,,,,,,,,,,,,,,,,,0.3,0.3,,,,0.1,0.1,,,,,,,0.25,0.25,,,,
+08,허세,image-gen-8.png / 게임용(승헌),0.1,,,0.4,,0.6,,,,,,,,,,,,,,,0.45,0.45,,,,,,,,,,0.6,,,,0.35,,,,,,,,,,0.35,,,,,,,,,,,,,,
+09,웃음,FACS 근육 조합 / 게임용(승헌),,,,,0.12,0.12,0.15,0.15,,,0.45,0.45,,,,,,,0.1,0.1,0.45,0.45,,,,,,,0.08,,,0.55,0.5,,,0.1,0.1,,,,,,,,,,,,0.1,0.1,,,,,0.3,0.3,,,0.15,0.15
+10,의심,FACS 근육 조합 / 게임용(승헌),0.3,0.15,0.3,0.3,,,,,,,,,0.4,0.4,,,,,,,0.4,0.4,0.15,0.15,0.1,0.1,,,,,,,,,,,,,,,,0.25,0.25,,,,,,,,,,,,0.3,0.3,0.2,0.2,,
+11,기본,"(게임용: 평소 얼굴, 눈꺼풀 보정) / 게임용(승헌)",,,,,,,0.1,0.1,,,,,,,,,,,0.15,0.15,0.5,0.5,,,,,,,,,,0.12,0.12,,,,,,,,,,,,,,,,,,,,,,,,,,,
+12,자신감,(게임용: 허세 대신 밝게 자신 있는 얼굴) / 게임용(승헌),,,,,,,0.2,0.2,,,0.15,0.15,,,,,,,0.15,0.15,0.55,0.55,,,,,,,,,,0.45,0.45,,,0.15,0.15,,,,,,,,,,,,,,,,,,,,,,,
+13,궁금,(게임용: 의심 대신 묻는 얼굴) / 게임용(승헌),,,,,0.35,0.35,0.35,0.35,,,,,,,,,,,0.2,0.2,0.6,0.6,,,,,,,0.05,,,0.1,0.1,,,,,,,,,,,,,,,,,,,,,,,,,,,

@@ -6,12 +6,28 @@
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
 #include "Blueprint/UserWidget.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/GameModeBase.h"
+#include "Kismet/GameplayStatics.h"
 #include "Horror_Game.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
 void AHorror_GamePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Arriving from a level that faded out on the way here (ALevelTransitionZone): come in from the same black
+	if (IsLocalPlayerController() && PlayerCameraManager)
+	{
+		if (const AGameModeBase* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr)
+		{
+			const float FadeIn = FCString::Atof(*UGameplayStatics::ParseOption(GameMode->OptionsString, TEXT("FadeIn")));
+			if (FadeIn > 0.0f)
+			{
+				PlayerCameraManager->StartCameraFade(1.0f, 0.0f, FadeIn, FLinearColor::Black, false, false);
+			}
+		}
+	}
 
 	// only spawn touch controls on local player controllers
 	if (ShouldUseTouchControls() && IsLocalPlayerController())

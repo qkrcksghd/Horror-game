@@ -96,9 +96,16 @@ class AHorror_GameCharacter : public ACharacter
 
 protected:
 
-	/** Jump Input Action */
+	/**
+	 *  The old jump key. There is no jumping in the house any more: it crouches instead, as CrouchAction
+	 *  does, so a blueprint that only has this set still gets a crouch on it.
+	 */
 	UPROPERTY(EditAnywhere, Category="Input")
 	UInputAction* JumpAction;
+
+	/** Crouch Input Action: each press ducks down or stands back up. Falls back to JumpAction when unset. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	UInputAction* CrouchAction;
 
 	/** Move Input Action */
 	UPROPERTY(EditAnywhere, Category="Input")
@@ -150,7 +157,18 @@ protected:
 	 *  through a gap is decided by it, not by this.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera", meta = (ClampMin = "0.0"))
-	float MaxCrouchDip = 12.0f;
+	float MaxCrouchDip = 38.0f;
+
+	/**
+	 *  How much of its walking pace the body keeps on a stair, 0 to 1. Read off the way it is actually
+	 *  going rather than off the stair meshes, so ramps and the attic ladder count too.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Movement", meta = (ClampMin = "0.1", ClampMax = "1.0"))
+	float StairSpeedScale = 0.6f;
+
+	/** Rise over run, averaged over the last moment, above which the ground counts as a stair */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Movement", meta = (ClampMin = "0.05"))
+	float StairSlope = 0.25f;
 
 	/** How quickly the view settles after ducking or standing up. Higher is snappier. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera", meta = (ClampMin = "0.1"))
@@ -288,13 +306,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoLook(float Yaw, float Pitch);
 
-	/** Handles jump pressed inputs from either controls or UI interfaces */
+	/** The old jump press, from controls or UI interfaces: crouches or stands, as the crouch key does */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoJumpStart();
 
-	/** Handles jump pressed inputs from either controls or UI interfaces */
+	/** The old jump release. Does nothing: the crouch is a toggle. */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoJumpEnd();
+
+	/** Duck down if standing, stand back up if ducked down. Seated, it does nothing. */
+	UFUNCTION(BlueprintCallable, Category="Input")
+	void ToggleCrouch();
+
+	/** True while the player has chosen to stay ducked down */
+	UFUNCTION(BlueprintPure, Category="Input")
+	bool IsCrouchHeld() const { return bCrouchHeld; }
+
+	/** A low passage letting go of the player only stands them up if they did not duck down themselves */
+	virtual void UnCrouch(bool bClientSimulation = false) override;
 
 	/** Raised whenever the frequency moves, however it moved. Hook it up in the blueprint. */
 	UPROPERTY(BlueprintAssignable, Category="Analyzer")
@@ -331,6 +360,33 @@ public:
 	UFUNCTION(BlueprintPure, Category="Analyzer")
 	AAnalyzerDevice* GetAnalyzer() const { return Analyzer; }
 
+	/**
+	 *  Sit in a seat, the way a passenger rides in a car: bolted to it with the body in Pose, the arms let
+	 *  ArmsDown of the way down off the wheel the pose holds, unable to walk, and the view at the head.
+	 *  Looking round still works, and turns with the seat, so the view keeps facing up the road through
+	 *  a bend. The analyzer stays in hand.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Seat")
+	void SitIn(USceneComponent* Seat, UAnimSequenceBase* Pose, float ArmsDown);
+
+	/** Get out of the seat and stand at Where, walking again */
+	UFUNCTION(BlueprintCallable, Category="Seat")
+	void StandUp(const FTransform& Where);
+
+	UFUNCTION(BlueprintPure, Category="Seat")
+	bool IsSeated() const { return SeatedIn.IsValid(); }
+
+	/** The visible body the player sees of themselves: the one the analyzer is held in */
+	USkeletalMeshComponent* GetBodyMesh() const { return HoldingBody.IsValid() ? HoldingBody.Get() : GetMesh(); }
+
+	/** Where the view sits from the head bone while seated, in the body's frame: forward, right, up */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Seat")
+	FVector SeatedEyeOffset = FVector(8.0f, 0.0f, 3.0f);
+
+	/** Furthest the view may turn from the way the seat faces, in degrees either side */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Seat", meta = (ClampMin = "0.0", ClampMax = "180.0"))
+	float SeatedLookLimit = 120.0f;
+
 protected:
 
 	virtual void BeginPlay() override;
@@ -348,6 +404,31 @@ private:
 
 	/** Height the camera should settle at above its rest: zero standing, the part of the drop not taken when crouched */
 	float CrouchEyeTarget = 0.0f;
+
+	/** How far the capsule dropped on the last crouch, so the eye's dip below standing can be worked out */
+	float CrouchHeightAdjust = 0.0f;
+
+	/** The player pressed to duck down and has not pressed to stand up again */
+	bool bCrouchHeld = false;
+
+	/** The walking paces the blueprint gave, before any stair slows them */
+	float BaseWalkSpeed = 0.0f;
+	float BaseCrouchSpeed = 0.0f;
+
+	/** Ground covered and height changed over the last moment, fading, to tell a stair from a floor */
+	float RecentRun = 0.0f;
+	float RecentRise = 0.0f;
+	FVector LastStepLocation = FVector::ZeroVector;
+
+	/** 0 on the flat, 1 on a stair; eased, so the pace does not jolt on the first and last step */
+	float StairBlend = 0.0f;
+	bool bOnStair = false;
+
+	/** Slow the walk on stairs */
+	void UpdateStairPace(float DeltaSeconds);
+
+	/** How far below standing the eye is right now, in centimetres */
+	float GetCrouchDip() const;
 
 	/** The body holding the analyzer, once it has been handed over; empty while it hangs off the view */
 	TWeakObjectPtr<USkeletalMeshComponent> HoldingBody;
@@ -372,6 +453,15 @@ private:
 
 	/** Whether the thumb has landed on the button yet in the press under way, and so whether the button has worked */
 	bool bPressLanded = false;
+
+	/** The seat being sat in; empty when standing */
+	TWeakObjectPtr<USceneComponent> SeatedIn;
+
+	/** The seat's heading last frame, so the view can be turned with it */
+	float LastSeatYaw = 0.0f;
+
+	/** Keep the view at the head and turned with the seat */
+	void UpdateSeated();
 
 	/** Give the body its walk and stand, and move the analyzer from the view into its right hand */
 	void SetUpHeldAnalyzer();

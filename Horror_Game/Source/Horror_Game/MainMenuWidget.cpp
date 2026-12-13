@@ -24,6 +24,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
 #include "Sound/SoundBase.h"
 #include "Styling/CoreStyle.h"
 
@@ -102,7 +103,8 @@ UMainMenuWidget::UMainMenuWidget(const FObjectInitializer& ObjectInitializer)
 	AccentColor = FLinearColor::FromSRGBColor(FColor(176, 191, 138));
 	UnderlineColor = FLinearColor::FromSRGBColor(FColor(192, 206, 152));
 
-	NewGameLevel = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Fab/Victorian_House/Maps/GB_Map.GB_Map")));
+	// The story runs Beginning -> Play -> Ending, handed on by ALevelTransitionZone
+	NewGameLevel = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Maps/Beginning.Beginning")));
 }
 
 TSharedRef<SWidget> UMainMenuWidget::RebuildWidget()
@@ -383,7 +385,8 @@ void UMainMenuWidget::NativeConstruct()
 		if (const UHorrorSaveGame* Save = Cast<UHorrorSaveGame>(UGameplayStatics::LoadGameFromSlot(UHorrorSaveGame::GetSlotName(), UHorrorSaveGame::UserIndex)))
 		{
 			ContinueLevel = Save->LevelName;
-			bContinueAvailable = !ContinueLevel.IsEmpty();
+			// A save made before the maps moved to /Game/Maps names a level that is gone
+			bContinueAvailable = !ContinueLevel.IsEmpty() && FPackageName::DoesPackageExist(ContinueLevel);
 		}
 	}
 
@@ -842,6 +845,13 @@ void UMainMenuWidget::ActivateItem(int32 Item)
 		}
 
 		PendingLevel = NewGameLevel.ToSoftObjectPath().GetLongPackageName();
+
+		// Starting over: the checkpoint from a run before this one is no longer where "continue" should go
+		if (UGameplayStatics::DoesSaveGameExist(UHorrorSaveGame::GetSlotName(), UHorrorSaveGame::UserIndex))
+		{
+			UGameplayStatics::DeleteGameInSlot(UHorrorSaveGame::GetSlotName(), UHorrorSaveGame::UserIndex);
+		}
+
 		PlayUISound(ConfirmSound);
 		BeginLeave(EPending::OpenLevel);
 		break;

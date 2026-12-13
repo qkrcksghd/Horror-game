@@ -25,7 +25,9 @@ public class Horror_Game : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			// AnimationCore::SolveTwoBoneIK, which bends the NPCs' legs onto a lengthened stride
-			"AnimationCore"
+			"AnimationCore",
+			// AInstancedFoliageActor: the car clears the grass from under its drive
+			"Foliage"
 		});
 
 		PublicIncludePaths.AddRange(new string[] {

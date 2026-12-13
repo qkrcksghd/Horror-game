@@ -25,6 +25,55 @@ UAnalyzerScreenWidget::UAnalyzerScreenWidget(const FObjectInitializer& ObjectIni
 	};
 
 	StandbyLabel = FText::FromString(TEXT("대기"));
+	SignalLabel = FText::FromString(TEXT("이상 신호"));
+	LockingLabel = FText::FromString(TEXT("신호 고정 중"));
+	FoundLabel = FText::FromString(TEXT("이상 지점 확인"));
+}
+
+void UAnalyzerScreenWidget::SetAnomaly(float InSignal, float InLock)
+{
+	AnomalySignal = FMath::Clamp(InSignal, 0.0f, 1.0f);
+	AnomalyLock = FMath::Clamp(InLock, 0.0f, 1.0f);
+
+	if (GetAnomalyState() != AnomalyState)
+	{
+		RefreshReadout();
+	}
+}
+
+void UAnalyzerScreenWidget::Ping()
+{
+	SincePing = 0.0f;
+}
+
+void UAnalyzerScreenWidget::ShowAnomalyFound()
+{
+	FoundLeft = FoundHold;
+	AnomalySignal = 0.0f;
+	AnomalyLock = 0.0f;
+	RefreshReadout();
+}
+
+UAnalyzerScreenWidget::EAnomalyState UAnalyzerScreenWidget::GetAnomalyState() const
+{
+	// A screen that has stopped reading cannot claim to have found anything, so ERROR keeps the line
+	if (!bScanning || !IsReadable())
+	{
+		return EAnomalyState::None;
+	}
+	if (FoundLeft > 0.0f)
+	{
+		return EAnomalyState::Found;
+	}
+	if (AnomalyLock > 0.01f)
+	{
+		return EAnomalyState::Locking;
+	}
+	if (AnomalySignal >= SignalThreshold)
+	{
+		return EAnomalyState::Signal;
+	}
+	return EAnomalyState::None;
 }
 
 void UAnalyzerScreenWidget::SetPowered(bool bOn)
@@ -82,6 +131,16 @@ void UAnalyzerScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
 	WaveTime += InDeltaTime;
+	SincePing += InDeltaTime;
+
+	if (FoundLeft > 0.0f)
+	{
+		FoundLeft -= InDeltaTime;
+		if (FoundLeft <= 0.0f)
+		{
+			RefreshReadout();
+		}
+	}
 
 	// The snow is on a clock of its own, started by a scan dying and stopped by one coming back
 	TimeDead = (bScanning && !IsReadable()) ? TimeDead + InDeltaTime : 0.0f;
@@ -220,8 +279,14 @@ int32 UAnalyzerScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 	// Further down the scale the trace tightens up, thrashes harder and runs faster
 	const int32 Steps = 96;
 	const float Cycles = FMath::Lerp(5.0f, 13.0f, Agitation);
-	const float Noise = FMath::Lerp(0.04f, 0.55f, Agitation);
 	const float Speed = FMath::Lerp(1.6f, 5.0f, Agitation);
+
+	// A source in range roughs the carrier up on top of whatever the room is doing, and each ping
+	// kicks it: the trace jumps in time with the sound, harder the closer the source is
+	const EAnomalyState Anomaly = GetAnomalyState();
+	const bool bSensing = Anomaly == EAnomalyState::Signal || Anomaly == EAnomalyState::Locking;
+	const float Kick = bSensing ? FMath::Clamp(1.0f - SincePing / 0.22f, 0.0f, 1.0f) * FMath::Lerp(0.4f, 1.0f, AnomalySignal) : 0.0f;
+	const float Noise = FMath::Lerp(0.04f, 0.55f, Agitation) + (bSensing ? AnomalySignal * 0.35f : 0.0f) + Kick * 0.9f;
 	const FPaintGeometry Paint = AllottedGeometry.ToPaintGeometry();
 
 	TArray<FVector2D> Run;
@@ -263,9 +328,33 @@ int32 UAnalyzerScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 	}
 	FlushRun();
 
-	// The activity bar below: full while calm, eaten away as the frequency falls
+	// The activity bar below: full while calm, eaten away as the frequency falls. While a source is
+	// in range it becomes the signal meter instead — how strong, and once held on it, how settled —
+	// because that is the one thing the player is reading the screen for just then.
 	const float BarY = Size.Y * BarCenter;
-	const float Filled = FMath::Lerp(Right, Left, Agitation);
+	float Meter = 1.0f - Agitation;
+	float Thickness = 3.0f;
+	FLinearColor MeterColor = TraceColor;
+
+	if (Anomaly == EAnomalyState::Locking)
+	{
+		Meter = AnomalyLock;
+		Thickness = 5.0f;
+		// Settling flickers, so the bar cannot be mistaken for the plain signal meter
+		MeterColor = TraceColor.CopyWithNewOpacity(TraceColor.A * (FMath::Frac(WaveTime * 8.0f) < 0.5f ? 1.0f : 0.45f));
+	}
+	else if (Anomaly == EAnomalyState::Signal)
+	{
+		Meter = AnomalySignal;
+		Thickness = 3.0f + Kick * 2.0f;
+	}
+	else if (Anomaly == EAnomalyState::Found)
+	{
+		Meter = 1.0f;
+		Thickness = 5.0f;
+	}
+
+	const float Filled = FMath::Lerp(Left, Right, FMath::Clamp(Meter, 0.0f, 1.0f));
 
 	TArray<FVector2D> BarTrack = { FVector2D(Left, BarY), FVector2D(Right, BarY) };
 	FSlateDrawElement::MakeLines(OutDrawElements, BaseLayer + 1, Paint, BarTrack, ESlateDrawEffect::None,
@@ -274,7 +363,7 @@ int32 UAnalyzerScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 	if (Filled > Left + 1.0f)
 	{
 		TArray<FVector2D> BarFill = { FVector2D(Left, BarY), FVector2D(Filled, BarY) };
-		FSlateDrawElement::MakeLines(OutDrawElements, BaseLayer + 2, Paint, BarFill, ESlateDrawEffect::None, TraceColor, true, 3.0f);
+		FSlateDrawElement::MakeLines(OutDrawElements, BaseLayer + 2, Paint, BarFill, ESlateDrawEffect::None, MeterColor, true, Thickness);
 	}
 
 	// Once the analyzer has been dead a while the picture goes, and snow comes in over everything
@@ -309,6 +398,9 @@ int32 UAnalyzerScreenWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 
 void UAnalyzerScreenWidget::RefreshReadout()
 {
+	// Remembered whatever happens below, so SetAnomaly only comes back here when it changes
+	AnomalyState = GetAnomalyState();
+
 	// The glass itself, whatever the blueprint drew it with. Hiding the text leaves the backing lit,
 	// so the screen is taken down as a whole rather than emptied and left shining.
 	SetColorAndOpacity(bPowered
@@ -360,9 +452,17 @@ void UAnalyzerScreenWidget::RefreshReadout()
 		UnitText->SetVisibility(Band.bReadable ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 
+	// A source in range takes the status line over: it is what the player is looking for
 	if (StatusText)
 	{
 		StatusText->SetColorAndOpacity(Tint);
-		StatusText->SetText(Band.Label);
+
+		switch (AnomalyState)
+		{
+		case EAnomalyState::Signal:  StatusText->SetText(SignalLabel); break;
+		case EAnomalyState::Locking: StatusText->SetText(LockingLabel); break;
+		case EAnomalyState::Found:   StatusText->SetText(FoundLabel); break;
+		default:                     StatusText->SetText(Band.Label); break;
+		}
 	}
 }

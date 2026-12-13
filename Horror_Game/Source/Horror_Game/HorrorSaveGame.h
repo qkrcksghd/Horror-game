@@ -10,8 +10,8 @@
  *  Where the player got to. The main menu only offers "continue" while this slot exists, and then
  *  reopens LevelName.
  *
- *  Nothing writes it yet, because there are no checkpoints. Whatever adds them saves one of these
- *  to GetSlotName() and the menu needs no change.
+ *  Written by ALevelTransitionZone each time the story moves on to its next level, and cleared by
+ *  "new game" on the main menu.
  */
 UCLASS()
 class HORROR_GAME_API UHorrorSaveGame : public USaveGame
@@ -24,7 +24,7 @@ public:
 
 	static constexpr int32 UserIndex = 0;
 
-	/** Long package name of the level to reopen, such as /Game/Fab/Victorian_House/Maps/GB_Map */
+	/** Long package name of the level to reopen, such as /Game/Maps/Play */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Save")
 	FString LevelName;
 

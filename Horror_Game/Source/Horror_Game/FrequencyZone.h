@@ -43,6 +43,19 @@ public:
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Frequency")
 	TObjectPtr<ADialogueSequence> StartDialogue;
 
+	/**
+	 *  Who has to be there before StartDialogue starts: the ones it has talking. The player walks
+	 *  faster than the others and can be in the room first; the conversation then waits for the last
+	 *  of these to stop at the end of their path, rather than have someone called out to from the
+	 *  stairs answer from the room they are still running into.
+	 */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Frequency")
+	TArray<TObjectPtr<class ASplineFollower>> WaitFor;
+
+	/** Seconds to wait on WaitFor at most, should one of them never get there */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Frequency", meta = (ClampMin = "0.0"))
+	float MaxWait = 20.0f;
+
 	/** Fire only the first time. Walking back through a zone should not replay the scene. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Frequency")
 	bool bOnce = true;
@@ -88,6 +101,14 @@ private:
 
 	/** Pick up anyone who was already standing inside when play began */
 	void CatchOccupants();
+
+	/** Start the conversation once everyone in WaitFor is there (or has been waited on long enough) */
+	void StartWhenReady();
+
+	/** Game time the zone fired and began waiting on WaitFor */
+	float FiredAt = 0.0f;
+
+	FTimerHandle WaitTimer;
 
 	/** Whether this zone has already had its moment */
 	bool bFired = false;

@@ -7,6 +7,7 @@
 #include "AnalyzerDevice.generated.h"
 
 class UStaticMeshComponent;
+class USoundBase;
 class UWidgetComponent;
 class USpotLightComponent;
 class UAnalyzerScreenWidget;
@@ -175,6 +176,36 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Glow")
 	FRotator GlowRotation = FRotator(-10.0f, -90.0f, 0.0f);
 
+	/**
+	 *  Something hidden nearby reporting how strongly it reads from here (0 to 1) and how far the
+	 *  device has settled on it (0 to 1). Sources report every frame they are listening; the device
+	 *  shows the strongest of them and pings for it, so two in range do not fight over the screen.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Analyzer|Anomaly")
+	void ReportAnomaly(float Signal, float Lock);
+
+	/** A source has been pinned down: the screen says so and the pinging stops */
+	UFUNCTION(BlueprintCallable, Category="Analyzer|Anomaly")
+	void AnnounceAnomalyFound();
+
+	/**
+	 *  The ping a source in range makes, like a counter clicking. It comes faster the stronger the
+	 *  signal, which is what lets the player find a source by ear with the device down at their side.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly")
+	TObjectPtr<USoundBase> PingSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly", meta = (ClampMin = "0.0"))
+	float PingVolume = 0.45f;
+
+	/** Seconds between pings at the edge of a source's range */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly", meta = (ClampMin = "0.05"))
+	float PingSlowest = 1.4f;
+
+	/** Seconds between pings right on top of it */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Analyzer|Anomaly", meta = (ClampMin = "0.03"))
+	float PingFastest = 0.11f;
+
 	/** Re-seat the screen and labels on the mesh. Handy while dialling them in. */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category="Analyzer")
 	void ApplyLayout();
@@ -231,6 +262,12 @@ protected:
 	void PushPowerState();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** The strongest report since the last tick, consumed and cleared there */
+	float PendingSignal = 0.0f;
+	float PendingLock = 0.0f;
+	float UntilPing = 0.0f;
 
 	/**
 	 *  Lays the device out. This runs in the editor as well as on spawn, so the device draws itself
